@@ -15,7 +15,7 @@ class AddPage(Tile_BM):
     def __init__(self):
         super().__init__(start_func=self.on_start, pick_func=self.on_pick, update_func=self.on_update, leave_func=self.on_leave)
         self.menu_page_frame = Chest.Manager
-        self.frame = self.get_pf()
+        self.frame = self.get_master()
         self.mode = ctk.get_appearance_mode()
         self.frame_clr = color_finder(self.frame)
         self.pages_path = Chest.userPagesDirectory
@@ -57,13 +57,13 @@ class AddPage(Tile_BM):
 
     def create_page(self):
         page_name = self.page_nameVar.get()         # get field data (page name)
-        if not (page_name == "" or self.icon_path == None):
+        if not (page_name == "" or self.icon_path == None): #todo: name validation
 
             with open (os.path.join(os.path.dirname(__file__), "Page_EX_Code.py"), 'r') as file:    # open the example code file
                 data = file.read()
 
-            data = data.replace("CUNAME__C", page_name)
-            data = data.replace(r'"SCRL_VAL__"', str(self.scrollableCBVar.get()))
+            data = data.replace("DESERT__PAGENAME", page_name)
+            # data = data.replace(r'"DESERT__SCROLLABLE"', str(self.scrollableCBVar.get()))
 
             with open (os.path.join(self.pages_path, f"{page_name}.py"), 'w') as file:              # create a new file with the page name
                 file.write(data)

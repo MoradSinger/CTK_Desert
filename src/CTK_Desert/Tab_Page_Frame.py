@@ -58,7 +58,7 @@ class Frame(ctk.CTkFrame):
         module_names = [file[:-3] for file in sorted_files if file.endswith('.py') and file != '__init__.py']   # get all the file names without the .py extension
 
         self.buttons:Dict[str, ctk.CTkButton] = {}               # used to save all the tab buttons for later configuration
-        self.classes_ref:Dict[str, list[Union[type[Page_BM], type[Tile_BM]]]] = {"pages": {}, "tiles": {}}
+        self.classes_ref:Dict[str, Dict[Union[type[Page_BM], type[Tile_BM]]]] = {"pages": {}, "tiles": {}}
         self.mainpages_dict:Dict[str, Page_BM] = {}
         self.tiles:Dict[str, Tile_BM] = {}
 
@@ -87,7 +87,7 @@ class Frame(ctk.CTkFrame):
         self.pack(expand = True, fill = "both")
 
         directory = self.original_icons_dir if self.page_choise == "Workspace" or self.page_choise == "Settings" else self.user_icons_dir
-        self.buttons[self.page_choise].configure(image=ctk.CTkImage(Image.open(os.path.join(directory, f"{self.page_choise.lower()}_l_s.png")), Image.open(os.path.join(directory, f"{self.page_choise.lower()}_d_s.png")), (45,45) if self.page_choise == "Workspace" else (30,30)))
+        self.buttons[self.page_choise].configure(image=ctk.CTkImage(Image.open(os.path.join(directory, f"{self.page_choise.lower()}_l_s.png")), Image.open(os.path.join(directory, f"{self.page_choise.lower()}_d_s.png")), (30,30)))
         self.mainpages_dict[self.page_choise].show_page()
 
 
@@ -111,7 +111,7 @@ class Frame(ctk.CTkFrame):
 
     def menu_btn_allocator(self):
         for tab in self.tabs:
-            button = self.tab(tab[0], self.menu_frames_dict[str(tab[1])], (45,45) if tab[0] == "Workspace" else (30,30))    #create all the tabs
+            button = self.tab(tab[0], self.menu_frames_dict[str(tab[1])], (30,30))    #create all the tabs
             self.buttons[tab[0]] = button #saving them for later configuration in the color
 
     def page(self, module_names):
@@ -148,12 +148,12 @@ class Frame(ctk.CTkFrame):
     def page_switcher(self, buttonID):
         if buttonID != self.page_choise and self.mainpages_dict[buttonID].openable and self.mainpages_dict[self.page_choise].hide_page("global"):
             directory = self.original_icons_dir if self.page_choise == "Workspace" or self.page_choise == "Settings" else self.user_icons_dir
-            self.buttons[self.page_choise].configure(image=ctk.CTkImage(Image.open(os.path.join(directory, f"{self.page_choise.lower()}_l.png")), Image.open(os.path.join(directory, f"{self.page_choise.lower()}_d.png")), (45,45) if self.page_choise == "Workspace" else (30,30)))
+            self.buttons[self.page_choise].configure(image=ctk.CTkImage(Image.open(os.path.join(directory, f"{self.page_choise.lower()}_l.png")), Image.open(os.path.join(directory, f"{self.page_choise.lower()}_d.png")), (30,30)))
             self.last_page = self.page_choise
             # print(self.page_choise, ">>", buttonID)
             self.page_choise = f'{buttonID}'
             directory = self.original_icons_dir if buttonID == "Workspace" or buttonID == "Settings" else self.user_icons_dir
-            self.buttons[buttonID].configure(image=ctk.CTkImage(Image.open(os.path.join(directory, f"{buttonID.lower()}_l_s.png")), Image.open(os.path.join(directory, f"{buttonID.lower()}_d_s.png")), (45,45) if buttonID == "Workspace" else (30,30)))
+            self.buttons[buttonID].configure(image=ctk.CTkImage(Image.open(os.path.join(directory, f"{buttonID.lower()}_l_s.png")), Image.open(os.path.join(directory, f"{buttonID.lower()}_d_s.png")), (30,30)))
             self.mainpages_dict[buttonID].show_page()
 
     def update_state_checker(self, event: Event):

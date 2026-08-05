@@ -11,22 +11,49 @@ from .utils import color_finder
 
 class Workspace(Page_BM):
     def __init__(self):
-        layout_state: dict = {
+        self.main_container = TileConfig(0, 0)
+        self.editor_window = TileConfig(0, 0)
+
+        super().__init__(self.main_layout)
+
+
+    #? Layouts ?#
+    @property
+    def main_layout(self):
+        return {
             "grid": (1, 1, 11.2),
             "tiles": {
-                "workspacetile": TileConfig(0, 0),
+                self.main_container : "workspacetile",
             }
         }
-        super().__init__(layout_state)
 
-# don't ever pack the frame, it will be packed in the Tab_Page_Frame.py
+    def edit_layout(self, tile_name):   #! Doesn't work currently due to not having the tile editor implemented yet, but the layout is correct and will work once the editor is implemented
+        return {
+            "grid": (2, 1, 11.2),
+            "tiles": {
+                self.editor_window : tile_name,
+                self.main_container: "tileeditor",
+            }
+        }
+
+
+    #? Editor entrance and exit functions ?#
+    def edit_tile(self, tile_name):
+        Chest.Switch_Page("Workspace")
+        self.main_container.row = 1
+        self.switch_layout(self.edit_layout(tile_name))
+
+    def exit_edit_mode(self):
+        Chest.Switch_Page("Workspace")
+        self.main_container.row = 0
+        self.switch_layout(self.main_layout)
 
 
 class WorkspaceTile(Tile_BM):
     def __init__(self):
         super().__init__(scrollable=True, start_func=self.on_start)
         self.menu_page_frame = Chest.Manager
-        self.frame = self.get_pf()
+        self.frame = self.get_master()
         self.mode = ctk.get_appearance_mode()
         self.frame_clr = color_finder(self.frame)
         # self.add_menu_button(r"C:\Users\Morad\Downloads\icons8-reload-64.png", lambda: Chest.reload_page("Workspace")) #! need to move the image to the library if i am gonna use it

@@ -1,7 +1,9 @@
-<center><h1>CTK_Desert</h1></center>
+![CTk-Desert Cover Image](https://raw.githubusercontent.com/MoradSayed/CTK_Desert/master/src/CTK_Desert/images/Cover_Image.png)
+<center><h1>CTk-Desert</h1></center>
 
-![Home Page Example](https://raw.githubusercontent.com/MoradSayed/CTK_Desert/master/src/CTK_Desert/images/home_preview.png)
-**Short Description:** A GUI framework designed to enable the creation of applications without writing code, built on top of CustomTkinter.
+**Short Description:** A UI framework designed for rapid prototyping and interactive desktop application development with minimal code, built on top of Tom Schimansky's [CustomTkinter](https://github.com/tomschimansky/customtkinter).  
+
+<!-- [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/moradsinger) -->
 
 <!-- --- -->
 
@@ -10,7 +12,6 @@
 1. [Installation](#installation)
 2. [Usage](#usage)
 3. [License](#license)
-4. [Contact](#contact)  
 
 > [!WARNING]  
 > This framework is currently in the Alpha stage, and may contain bugs or incomplete features.
@@ -48,15 +49,7 @@
 
 ## License
 
-This project is licensed under the **CC BY-NC 4.0** License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **CC BY-NC 4.0** License - see the [LICENSE](LICENSE) file for more details.
 
 <!-- --- -->
 
-## Contact
-
-**Author:** Morad Sayed  
-**Email:** Morad.S.Singer@gmail.com  
-**GitHub:** [@MoradSayed](https://github.com/MoradSayed)  
-**LinkedIn:** [@MoradSinger](https://www.linkedin.com/in/moradsinger/)
-
-<!-- --- -->

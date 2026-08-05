@@ -8,7 +8,7 @@ from .Theme import theme
 from .utils import hvr_clr_g
 
 class Scrollbar(ctk.CTkFrame):
-    def __init__(self, parent, page:"Tile_BM", color: tuple[str, str], command,
+    def __init__(self, parent, page:"Tile_BM", color: tuple[str, str], canvas,
                  subpage_style: bool = True, side:Literal['e', 'w'] = 'e', auto_hide: bool = True):
 
         from .Notifications import Notifications
@@ -24,7 +24,7 @@ class Scrollbar(ctk.CTkFrame):
         self.hover_color = hvr_clr_g(color, "ld")
         self._side = side
         self._auto_hide = auto_hide
-        self._command = command
+        self._command = canvas.yview
         self._mouse_bound = False
         self._subpage_style = subpage_style
 
@@ -33,8 +33,8 @@ class Scrollbar(ctk.CTkFrame):
                 self.notifier.create_message("Scrollbar auto_hide is Unavailable", "Can't use auto_hide with the current style\nUse the subpage style to enable auto hide", "x")
                 self._auto_hide = False
             else:
-                self.page.Scrollable_canvas.bind("<Enter>", self._enter_bind_cb, add="+")
-                self.page.Scrollable_canvas.bind("<Leave>", self._leave_bind_cb, add="+")
+                canvas.bind("<Enter>", self._enter_bind_cb, add="+")
+                canvas.bind("<Leave>", self._leave_bind_cb, add="+")
 
         self.bind("<Enter>", lambda e: self.configure(fg_color=self.hover_color))
         self.bind("<Leave>", lambda e: self.configure(fg_color=color))

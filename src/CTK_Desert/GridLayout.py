@@ -1,11 +1,13 @@
 import customtkinter as ctk
-import numpy as np
+import numpy as np, os
 from collections import defaultdict
+from types import SimpleNamespace
 
 from .Core import userChest as Chest
 from .Theme import theme
 from .utils import hvr_clr_g
 from .Page_base_model import TileConfig
+from .Grid_tile import GridTile
 
 class GridLayoutEditor:
     def __init__(self, parent:ctk.CTkFrame, rows: int, columns: int, gap: int):
@@ -24,8 +26,8 @@ class GridLayoutEditor:
         self.cols_minsize: np.ndarray           #? holds the minimum size of each column as set by the user (0 if not set).
         self.grid_map: np.ndarray               #? a 2D boolean array that holds the state of each cell in the grid (True if occupied by a page frame, False if empty). This is used to prevent overlapping frames and to manage the layout state.
 
-        self._rows = defaultdict(set)   #? holds the frames' references in each row
-        self._cols = defaultdict(set)   #? holds the frames' references in each column
+        self._rows: dict[int, set[GridTile]] = defaultdict(set)   #? holds the frames' references in each row
+        self._cols: dict[int, set[GridTile]] = defaultdict(set)   #? holds the frames' references in each column
         #? ^^^^ to get all the result widgets created regardless of row/column use `set().union(*self._rows.values())`
 
     def start_grid(self):  #? Temp widget to enter the grid size to be replaced later with a better solution
@@ -127,11 +129,6 @@ class GridLayoutEditor:
         if (r,c) != self.start:
             frame.configure(fg_color=theme.Cbg)
 
-    def _get_info(self, widget):                                            #? helper method
-        info = widget.grid_info()
-        return (int(info["row"]), int(info["column"]),
-                int(info["rowspan"]), int(info["columnspan"])) if info else None
-
     def _stamp(self, row, col, rowspan, colspan, value: bool):              #? helper method
         self.grid_map[row:row+rowspan, col:col+colspan] = value
 
@@ -145,21 +142,13 @@ class GridLayoutEditor:
             self.grid_map = np.zeros((self.req_rows, self.req_columns), dtype=bool)
         # print(f"Cell ({r}, {c}) callback executed")
         if self.pConfig_attached is None:
-            page_config_frame = ctk.CTkFrame(self.parent, width=1, height=1, fg_color=theme.Cbg)    #? width/height are set to 1. because grid can only shrink to the largest frame size only (why we set all frame sizes to 1)
-            page_config_frame.tile_expandable = True     #? True if we want the weigth to be 1 and false for 0 (fixed)
-            page_config_frame.grid_state_frame = ctk.CTkFrame(page_config_frame, fg_color="transparent")
-            page_config_frame.grid_state_label = ctk.CTkLabel(page_config_frame.grid_state_frame, fg_color="transparent", text="Expandable", font=(theme.font_B, 20))
-            page_config_frame.grid_state_entryW = ctk.CTkEntry(page_config_frame.grid_state_frame, fg_color=theme.Cbg, placeholder_text="width", width=50)
-            page_config_frame.grid_state_entryW.bind("<Return>", self._entry_return_cb, add="+")
-            page_config_frame.grid_state_entryH = ctk.CTkEntry(page_config_frame.grid_state_frame, fg_color=theme.Cbg, placeholder_text="Height", width=50)
-            page_config_frame.grid_state_entryH.bind("<Return>", self._entry_return_cb, add="+")
-            page_config_frame.grid(row=r, column=c, sticky="nsew", padx=self.gap//2, pady=self.gap//2)
-            page_config_frame.lower(self.grid_placeholders[0][0])
-            self.pConfig_attached = page_config_frame
+            self.pConfig_attached = GridTile(self.parent, self)
+            self.pConfig_attached.grid(row=r, column=c, sticky="nsew", padx=self.gap//2, pady=self.gap//2)
+            self.pConfig_attached.lower(self.grid_placeholders[0][0])
             self.start = (r, c)
         else:
             self.end = (r, c)
-            new = self._get_info(self.pConfig_attached)
+            new = self.pConfig_attached._get_info()
             if new: self._stamp(*new, value=True)
 
             self.pConfig_attached.grid_configure(
@@ -167,62 +156,68 @@ class GridLayoutEditor:
                 pady = (self.gap//2 if new[0]!=0 else 0, self.gap//2 if new[0]+new[2]!=self.req_rows else 0)
             )
             self.pConfig_attached.lift()
-            self.pConfig_attached.grid_state_frame.place(relx=0.5, rely=0.5, anchor="center")
-            self.pConfig_attached.grid_state_label.pack(side="left", padx=(10, 10))
+            self.pConfig_attached.widgets_frame.place(relx=0.5, rely=0.5, anchor="center")
+            self.pConfig_attached.state_label.pack(side="left", padx=(10, 10))
             self.pConfig_attached.configure(fg_color=theme.Csec)
 
             self._rows[new[0]].add(self.pConfig_attached); self._cols[new[1]].add(self.pConfig_attached)
             self.pConfig_attached.tile_span = (new[2], new[3])   #? (rowspan, columnspan)
 
             self.pConfig_attached.bind("<Button-1>", lambda e, tile=self.pConfig_attached: self._toggle_tile(tile))
-            self.pConfig_attached.grid_state_label.bind("<Button-1>", lambda e, tile=self.pConfig_attached: self._toggle_tile(tile))
+            self.pConfig_attached.state_label.bind("<Button-1>", lambda e, tile=self.pConfig_attached: self._toggle_tile(tile))
             self.pConfig_attached.bind("<Button-3>", lambda e, tile=self.pConfig_attached: self._destroy_tile(tile))
-            self.pConfig_attached.grid_state_label.bind("<Button-3>", lambda e, tile=self.pConfig_attached: self._destroy_tile(tile))
+            self.pConfig_attached.state_label.bind("<Button-3>", lambda e, tile=self.pConfig_attached: self._destroy_tile(tile))
 
             self.grid_placeholders[self.start[0]][self.start[1]].configure(fg_color=theme.Cbg)
 
             self.pConfig_attached = None
             self.start, self.end = None, None
 
-    def _toggle_tile(self, tile):   #? on left click
-        row, col, rowspan, colspan = self._get_info(tile)
-        if tile.tile_expandable:  #? if it was expandable make it fixed
-            tile.tile_expandable = False
-            tile.grid_state_entryW.pack(before=tile.grid_state_label, side="left")
-            tile.grid_state_label.configure(text="x")
-            tile.grid_state_entryH.pack(side="right")
+    def _toggle_tile(self, tile:GridTile):   #? on left click
+        row, col, rowspan, colspan = tile._get_info()
+        current_text = tile.state_label.cget("text")
+
+        if current_text == "Expandable":  #? if it was expandable make it fixed
+            #// tile.tile_expandable = False
+            tile.width_entry.pack(before=tile.state_label, side="left")
+            tile.state_label.configure(text="x")
+            tile.height_entry.pack(side="right")
             tile.grid_propagate(False)
             tile.pack_propagate(False)
             if rowspan > 1:
-                tile.grid_state_entryH.configure(state="disabled", fg_color=theme.Csec)
+                tile.height_entry.configure(state="disabled", fg_color=theme.Csec)
             else:
                 if self.rows_minsize[row]:
-                    tile.grid_state_entryH.delete(0, "end")
-                    tile.grid_state_entryH.insert(0, int(self.rows_minsize[row]*Chest.scaleFactor))
+                    tile.fixed_height = True
+                    tile.height_entry.delete(0, "end")
+                    tile.height_entry.insert(0, int(self.rows_minsize[row]*Chest.scaleFactor))
                     tile.configure(height=self.rows_minsize[row])
                 else:
-                    tile.grid_state_entryH.delete(0, "end")
-                    tile.grid_state_entryH._entry_focus_out()
+                    tile.fixed_height = False
+                    tile.height_entry.delete(0, "end")
+                    tile.height_entry._entry_focus_out()
                     tile.configure(height=1)
 
             if colspan > 1:
-                tile.grid_state_entryW.configure(state="disabled", fg_color=theme.Csec)
+                tile.width_entry.configure(state="disabled", fg_color=theme.Csec)
             else:
                 if self.cols_minsize[col]:
-                    tile.grid_state_entryW.delete(0, "end")
-                    tile.grid_state_entryW.insert(0, int(self.cols_minsize[col]*Chest.scaleFactor))
+                    tile.fixed_width = True
+                    tile.width_entry.delete(0, "end")
+                    tile.width_entry.insert(0, int(self.cols_minsize[col]*Chest.scaleFactor))
                     tile.configure(width=self.cols_minsize[col])
                 else:
-                    tile.grid_state_entryW.delete(0, "end")
-                    tile.grid_state_entryW._entry_focus_out()
+                    tile.fixed_width = False
+                    tile.width_entry.delete(0, "end")
+                    tile.width_entry._entry_focus_out()
                     tile.configure(width=1)
 
 
         else:                           #? if it was fixed make it expandable
             tile.tile_expandable = True
-            tile.grid_state_label.configure(text="Expandable")
-            tile.grid_state_entryW.pack_forget()
-            tile.grid_state_entryH.pack_forget()
+            tile.state_label.configure(text="Expandable")
+            tile.width_entry.pack_forget()
+            tile.height_entry.pack_forget()
             tile.grid_propagate(True)
             tile.pack_propagate(True)
             tile.configure(width=1, height=1)
@@ -240,28 +235,30 @@ class GridLayoutEditor:
         value = event.widget.get()
         event_entry:ctk.CTkLabel = event.widget.master
         placeholder_txt = event_entry.cget("placeholder_text")
-        event_frame:ctk.CTkFrame = event_entry.master.master
-        row, col, rowspan, colspan = self._get_info(event_frame)
+        event_frame:GridTile = event_entry.master.master
+        row, col, rowspan, colspan = event_frame._get_info()
         # print(f"Entry focus out with value: '{value}'")
 
         if value.isdigit():
             value = int(value)/Chest.scaleFactor
             if placeholder_txt == "width":
+                event_frame.fixed_width = True
                 self.cols_minsize[col] = value
                 self.parent.grid_columnconfigure(col, weight=0, minsize=value, uniform="")
                 for frame in self._cols[col]:    #? modify all the frames in the same column (if applicable)
                     if frame.tile_span[1] == 1:
                         frame.configure(width=value)
-                        frame.grid_state_entryW.delete(0, "end")
-                        frame.grid_state_entryW.insert(0, int(value*Chest.scaleFactor))
+                        frame.width_entry.delete(0, "end")
+                        frame.width_entry.insert(0, int(value*Chest.scaleFactor))
             elif placeholder_txt == "Height":
+                event_frame.fixed_height = True
                 self.rows_minsize[row] = value
                 self.parent.grid_rowconfigure(row, weight=0, minsize=value, uniform="")
                 for frame in self._rows[row]:    #? modify all the frames in the same row (if applicable)
                     if frame.tile_span[0] == 1:
                         frame.configure(height=value)
-                        frame.grid_state_entryH.delete(0, "end")
-                        frame.grid_state_entryH.insert(0, int(value*Chest.scaleFactor))
+                        frame.height_entry.delete(0, "end")
+                        frame.height_entry.insert(0, int(value*Chest.scaleFactor))
 
         elif value in ("width", "Height", ""):  #? reset to default (weight=1, minsize=0), (cols_minsize =0, rows_minsize=0) if there are no other frames in the same row/column with a fixed size.
             if placeholder_txt == "width":
@@ -270,26 +267,37 @@ class GridLayoutEditor:
             else:
                 list_to_check = self._rows[row]
                 span_idx = 0
-            to_adjust = []
+            to_adjust: list[GridTile] = []
             for frame in list_to_check:
                 if not frame.tile_expandable and frame.tile_span[span_idx] == 1:
                     to_adjust.append(frame)
-            if len(to_adjust) == 1:
+            if len(to_adjust) == 1: #? if the event_frame is the only frame in the same row/column with a fixed size, reset the row/column to default (weight=1, minsize=0)
+                target_frame = to_adjust[0]
                 if placeholder_txt == "width":
+                    target_frame.fixed_width = False
                     self.cols_minsize[col] = 0
                     self.parent.grid_columnconfigure(col, weight=1, minsize=0, uniform="cols")
                 else:
+                    target_frame.fixed_height = False
                     self.rows_minsize[row] = 0
                     self.parent.grid_rowconfigure(row, weight=1, minsize=0, uniform="rows")
 
+            else:
+                if placeholder_txt == "width":
+                    event_frame.width_entry.delete(0, "end")
+                    event_frame.width_entry.insert(0, event_frame.winfo_reqwidth())
+                elif placeholder_txt == "Height":
+                    event_frame.height_entry.delete(0, "end")
+                    event_frame.height_entry.insert(0, event_frame.winfo_reqheight())
+
         else:
             if placeholder_txt == "width":
-                event_frame.grid_state_entryW.delete(0, "end")
+                event_frame.width_entry.delete(0, "end")
             elif placeholder_txt == "Height":
-                event_frame.grid_state_entryH.delete(0, "end")
+                event_frame.height_entry.delete(0, "end")
 
-    def _destroy_tile(self, tile):
-        to_remove = self._get_info(tile)
+    def _destroy_tile(self, tile: GridTile):
+        to_remove = tile._get_info()
         if to_remove: self._stamp(*to_remove, value=False)
         row, col = to_remove[0], to_remove[1]
         tile.destroy()
@@ -311,37 +319,38 @@ class GridLayoutEditor:
 
     #^ Stage 2: ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 
-    def tiles_assignment_UI(self, p_names:list["str"]=None):
-        label_text_placeholder = "Which Page?"
-        tiles = set().union(*self._rows.values())
-        if p_names is None:
-            self.assigned_names = list(range(len(tiles)))   #? if no page names are provided, use numbers as placeholders (up to the number of created tiles)
+    def tiles_assignment_UI(self, t_names:list["str"]=[]):
+        label_text_placeholder = "..."
+        self._picker_tiles = list(set().union(*self._rows.values()))
+        self._picker_names = t_names
+        self._picker_index = 0
+
+        for tile in self._picker_tiles:
+            tile.width_entry.pack_forget()
+            tile.height_entry.pack_forget()
+            tile.state_label.configure(text=label_text_placeholder)
+
+            tile.unbind("<Button-1>"); tile.state_label.unbind("<Button-1>")
+            tile.unbind("<Button-3>"); tile.state_label.unbind("<Button-3>")
+            # btn_1_cmd = lambda e, t=tile: self._switch_assigned_name__btn1(e, t)
+            # tile.bind("<Button-1>", btn_1_cmd)
+            # tile.state_label.bind("<Button-1>", btn_1_cmd)
+
+        self.picker_display_queue()
+
+    def picker_display_queue(self):
+        if self._picker_index < len(self._picker_tiles):
+            self._picker_tiles[self._picker_index].tile_selector(self._picker_names)
+            self._picker_index += 1
         else:
-            self.assigned_names = p_names
-        for tile in tiles:
-            tile.grid_state_entryW.pack_forget()
-            tile.grid_state_entryH.pack_forget()
-            tile.grid_state_label.configure(text=label_text_placeholder)
+            self._next_cmd_menubutton(self._layout_creator_page)
 
-            tile.unbind("<Button-1>"); tile.grid_state_label.unbind("<Button-1>")
-            tile.unbind("<Button-3>"); tile.grid_state_label.unbind("<Button-3>")
-            btn_1_cmd = lambda e, t=tile: self._switch_assigned_name__btn1(e, t)
-            tile.bind("<Button-1>", btn_1_cmd)
-            tile.grid_state_label.bind("<Button-1>", btn_1_cmd)
-
-    def _switch_assigned_name__btn1(self, event, tile):   #? on left click
-        if self.assigned_names:
-            current_text = tile.grid_state_label.cget("text")
-            if current_text not in self.assigned_names:
-                self.assigned_names.append(current_text)
-            tile.grid_state_label.configure(text=self.assigned_names.pop(0))
-
-    def confirm_layout(self):
+    def _confirm_layout(self):
         tiles = {}
         for tile in set().union(*self._rows.values()):
-            tile.unbind("<Button-1>"); tile.grid_state_label.unbind("<Button-1>")
-            tile.grid_state_frame.place_forget()
-            tiles[tile.grid_state_label.cget("text")]=tile
+            # tile.unbind("<Button-1>"); tile.state_label.unbind("<Button-1>")
+            tile.widgets_frame.place_forget()
+            tiles[tile]=tile._selected_tile.lower()
 
         return tiles
 
@@ -351,52 +360,88 @@ class GridLayoutEditor:
             "tiles": {}
         }
         for tile in set().union(*self._rows.values()):
-            page_name = tile.grid_state_label.cget("text")
-            if page_name not in self.assigned_names:    #? at this stage any name still inside `self.assigned_names` is a page that wasn't assigned to any tile
-                tile_info = self._get_info(tile)
-                if not tile.tile_expandable:
-                    width = tile.cget('width'); height = tile.cget('height')
-                else:
-                    width = height = 1
-                layout_state["tiles"][page_name] = TileConfig(*tile_info, tile.tile_expandable, width, height)
+            page_name = tile._selected_tile
+            tile_info = tile._get_info()
+            if not tile.tile_expandable:
+                width = tile.cget('width'); height = tile.cget('height')
+            else:
+                width = height = 1
+            layout_state["tiles"][TileConfig(*tile_info, tile.tile_expandable, width, height)] = page_name
         return layout_state
 
-    def load_layout(self, layout_state):
+    def load_layout(self, layout_state, first_time=True):
+        if not first_time:
+            new_rows, new_cols = layout_state["grid"][:2]
+            if self.req_rows - new_rows > 0:
+                self.parent.grid_rowconfigure(list(range(new_rows, self.req_rows)), weight=0, minsize=0, uniform="")
+            if self.req_columns - new_cols > 0:
+                self.parent.grid_columnconfigure(list(range(new_cols, self.req_columns)), weight=0, minsize=0, uniform="")
+
         self.req_rows = layout_state["grid"][0]
         self.req_columns = layout_state["grid"][1]
         self.gap = layout_state["grid"][2]
         self.parent.grid_rowconfigure(list(range(self.req_rows)), weight=1, uniform="rows")
         self.parent.grid_columnconfigure(list(range(self.req_columns)), weight=1, uniform="cols")
 
+        return self._process_tile_holder(layout_state["tiles"])
+
+    def _process_tile_holder(self, tiles_data: dict["TileConfig", str]):
         tiles = {}
-        for tile_name, tile_state in layout_state["tiles"].items():
-            tile_state: "TileConfig"
-            tile = ctk.CTkFrame(self.parent, width=1, height=1, fg_color=theme.Cbg)    #? width/height are set to 1. because grid can only shrink to the largest frame size only (why we set all frame sizes to 1)
-            tile.grid(row=tile_state.row, column=tile_state.column, rowspan=tile_state.rowspan, columnspan=tile_state.columnspan, sticky="nsew",
+        for tile_state, tile_name in tiles_data.items():
+            if tile_state.attached_container is None:
+                tile = GridTile(self.parent)    #? width/height are set to 1. because grid can only shrink to the largest frame size only (why we set all frame sizes to 1)
+                if not tile_state.expandable:
+                    #// tile.tile_expandable = False
+                    if tile_state.width != 1:
+                        self.parent.grid_columnconfigure(tile_state.column, weight=0, minsize=tile_state.width, uniform="")
+                        tile.configure(width=tile_state.width)
+                        tile.fixed_width = True
+                    if tile_state.height != 1:
+                        self.parent.grid_rowconfigure(tile_state.row, weight=0, minsize=tile_state.height, uniform="")
+                        tile.configure(height=tile_state.height)
+                        tile.fixed_height = True
+                    tile.grid_propagate(False)
+                    tile.pack_propagate(False)
+                # else:
+                #     Grid tile is already set to expandable by default
+
+                tile_state.attached_container = tile
+
+            tile_state.attached_container.grid(row=tile_state.row, column=tile_state.column, rowspan=tile_state.rowspan, columnspan=tile_state.columnspan, sticky="nsew",
                         padx = (self.gap//2 if tile_state.column!=0 else 0, self.gap//2 if tile_state.column+tile_state.columnspan!=self.req_columns else 0),
                         pady = (self.gap//2 if tile_state.row!=0 else 0, self.gap//2 if tile_state.row+tile_state.rowspan!=self.req_rows else 0))
-            if not tile_state.expandable:
-                tile.tile_expandable = False
-                tile.fixed_width = False
-                tile.fixed_height = False
-                if tile_state.width != 1:
-                    self.parent.grid_columnconfigure(tile_state.column, weight=0, minsize=tile_state.width, uniform="")
-                    tile.configure(width=tile_state.width)
-                    tile.fixed_width = True
-                if tile_state.height != 1:
-                    self.parent.grid_rowconfigure(tile_state.row, weight=0, minsize=tile_state.height, uniform="")
-                    tile.configure(height=tile_state.height)
-                    tile.fixed_height = True
-                tile.grid_propagate(False)
-                tile.pack_propagate(False)
-            else:
-                tile.tile_expandable = True
-                tile.fixed_width = False
-                tile.fixed_height = False
 
-            tiles[tile_name]=tile
+            if tile_name is None: tile_name = tile_state.attached_container._displayed_tile
+            tiles[tile_state.attached_container]=tile_name
 
         return tiles
+
+    #^ Stage 3: ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+    def create_layout(self, page, tile_names=[]):
+        self._layout_creator_page = page
+        from .Page_base_model import Tile_BM
+
+        self.current_stage = 0
+        self._creation_names = tile_names
+        self.next_btn = Tile_BM.add_menu_button(
+            SimpleNamespace(menu_frame=Chest.toolsFrame),
+            os.path.join(Chest.Manager.original_icons_dir, "icons8-right-arrow-64.png"),
+            lambda p=page: self._next_cmd_menubutton(p), size=(30,30))
+        self.next_btn.pack_forget(); self.next_btn.place(relx=0.5, rely=0.5, anchor="center")
+        page.configure(fg_color=hvr_clr_g(theme.Cbg, "ld"))
+        self.start_grid()
+
+    def _next_cmd_menubutton(self, _page):
+        if self.current_stage == 0:
+            _page.configure(fg_color=theme.Cbg)
+            self.tiles_assignment_UI(self._creation_names)
+            self.next_btn.place_forget()
+
+        elif self.current_stage == 1:
+            _page._current_tiles.update(self._confirm_layout())
+            _page._load_tiles(_new=True)
+
+        self.current_stage += 1
 
 
 #? how to use grid layout:

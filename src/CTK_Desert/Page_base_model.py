@@ -1,20 +1,23 @@
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from .TilingWindowManager import TilingWindowManager
+    pass
 
 import tkinter as tk
 import customtkinter as ctk
-from typing import Union, Tuple, Callable
+from typing import Union, Tuple, Callable, Final
 import threading, time
-from typing import NamedTuple
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from bidict import bidict
+from uuid import UUID, uuid4
 
 from .Core  import userChest as Chest
 from .Theme import theme, change_pixel_color
 from .utils import hvr_clr_g
-from .Minimal_scrollbar import Scrollbar
+from .Widgets.Scrollable_Frame import ScrollableFrame
 
-class TileConfig(NamedTuple):
+@dataclass(eq=False)
+class TileConfig:
     row: int
     column: int
     rowspan: int = 1
@@ -22,12 +25,23 @@ class TileConfig(NamedTuple):
     expandable: bool = True
     width: float = 1
     height: float = 1
-from .GridLayout import GridLayoutEditor
+    attached_container: ctk.CTkFrame | None = field(default=None, init=False)
 
-class Page_BM(ctk.CTkFrame): #the final frame to use is the "self.content_frame"
+    _id: Final[UUID] = field(default_factory=uuid4, init=False, repr=False)
+
+    def __eq__(self, other):
+        if not isinstance(other, TileConfig):
+            return NotImplemented
+        return self._id == other._id
+
+    def __hash__(self):
+        return hash(self._id)
+from .GridLayout import GridLayoutEditor
+# from .PackLayout import PackLayoutEditor
+
+class Page_BM(ctk.CTkFrame):
     def __init__(self, layout:dict=None):
-        self.parent = Chest.PageParent
-        super().__init__(self.parent, fg_color="transparent")
+        super().__init__(Chest.PageParent, fg_color="transparent")
 
         self.widget_str = str(self)
         self._name = self.widget_str.split("!")[-1]
@@ -35,24 +49,62 @@ class Page_BM(ctk.CTkFrame): #the final frame to use is the "self.content_frame"
         self._displayed = False             #? is Page currently opened or not
         self._started = False
 
-        self.layout = layout
-        self._grid_editor = GridLayoutEditor(self, 1, 1, 5)
-        if layout:
-            self._cells: dict[str, ctk.CTkFrame] = self._grid_editor.load_layout(layout)
-        else:
-            self._cells: dict[str, ctk.CTkFrame] = {}  #todo: provide the UI to create the layout from gridlayout
+        self._grid_editor = GridLayoutEditor(self, *(layout["grid"] if layout else (2, 2, 6)))
 
-        self._current_tile: bidict[ctk.CTkFrame, str] = bidict({cell: t_name for t_name, cell in self._cells.items()})
-        self._disconnected_tiles: list[str] = list(self._cells.keys())
+        self._current_tiles: bidict[ctk.CTkFrame, str] = bidict()
+        self._disconnected_tiles: list[str] = []
+
+        if layout:
+            self._current_tiles.update(self._grid_editor.load_layout(layout))
+            self._load_tiles()
+        else:
+            #// self._current_tiles: bidict[ctk.CTkFrame, str] = {}
+            self._grid_editor.create_layout(self, list(Chest.Manager.classes_ref["tiles"].keys())) # PackLayoutEditor(self)
+
+    def _load_tiles(self, _new=False, _disconnected_tiles=None):
+        if _new: self._started = False
+        print(self._current_tiles)
+        #// self._current_tiles: bidict[ctk.CTkFrame, str] = bidict(self._cells)
+        self._disconnected_tiles: list[str] = list(self._current_tiles.values()) if _disconnected_tiles is None else _disconnected_tiles
 
         for tile_name in self._disconnected_tiles:
             if tile_name not in Chest.Manager.tiles:
                 class_name = tile_name.split("-")[0].lower()
                 Chest.Manager.tiles[tile_name] = Chest.Manager.classes_ref["tiles"][class_name]()
                 Tile_BM.get_tile(tile_name)._name = tile_name
+        if _new: self.show_page()
+
+    def switch_layout(self, layout:dict):
+        #? do a hide check (on tiles that aren't shown on the new layout) before starting the switch
+        if not self._tiles_leave_op("layout.switch", set(self._current_tiles.values())-set(layout["tiles"].values())):  #? current_tiles - new_tiles
+            return
+
+        for container in self._current_tiles.keys():
+            container.grid_forget()
+            #? should we hide tiles too?
+
+        new_tiles: dict = self._grid_editor.load_layout(layout, False)
+        disconnected_tiles: list[str] = []
+        for attached_container, new_tile_name in new_tiles.items():
+            if attached_container._displayed_tile is not None: #? old container (already used before - has a tile displayed)
+                if new_tile_name == attached_container._displayed_tile: #? want to display the same tile (use the same page)
+                    if Tile_BM.get_tile(new_tile_name)._current_page != self: #? if the tile is used by another page before the switch, add it to the disconnected tiles as we don't preserve <the _disconnected_tiles list> between layout switches
+                        disconnected_tiles.append(new_tile_name)
+                else: #? want to display a different tile (use open_subpage / return_to_source)
+                    old_tile = Tile_BM.get_tile(attached_container._displayed_tile)
+                    if new_tile_name == old_tile._source_tile[self]:
+                        old_tile.return_to_source()
+                    else:
+                        old_tile.open_subpage(new_tile_name)
+            else: #? new container (use show_page)
+                disconnected_tiles.append(new_tile_name)
+
+        self._current_tiles.clear()
+        self._current_tiles.update(new_tiles)
+        self._load_tiles(True, disconnected_tiles)
 
     def update_width(self):
-        for tile_name in self._current_tile.values():
+        for tile_name in self._current_tiles.values():
             Tile_BM.get_tile(tile_name).update_width()
         if self._displayed:
             threading.Thread(target=self._bg_thread_creator, daemon=True).start()
@@ -61,22 +113,27 @@ class Page_BM(ctk.CTkFrame): #the final frame to use is the "self.content_frame"
         self._displayed = True
         self.place(relx=0, rely=0, relwidth=1, relheight=1)
         for tile_name in self._disconnected_tiles:
-            Tile_BM.get_tile(tile_name)._process_pack_req(self._current_tile.inverse[tile_name])
+            Tile_BM.get_tile(tile_name)._process_pack_req(self._current_tiles.inverse[tile_name])
         self._disconnected_tiles.clear()
-        for tile_name in self._current_tile.values():
-            Tile_BM.get_tile(tile_name).lift()
+        for tile_name in self._current_tiles.values():
+            Tile_BM.get_tile(tile_name).lift(aboveThis=self._current_tiles.inverse[tile_name])
             Tile_BM.get_tile(tile_name)._on_show_callbacks()
         if not self._started:
             self._started = True
 
     def hide_page(self, event) -> bool:
-        results = [Tile_BM.get_tile(tile_name)._on_leave_check(event) for tile_name in self._current_tile.values()]
-        state = all(results)
+        state = self._tiles_leave_op(event, self._current_tiles.values())
         if state:
-            for tile_name in self._current_tile.values():
-                Tile_BM.get_tile(tile_name)._process_unpack_req()
             self.place_forget()
             self._displayed = False
+        return state
+
+    def _tiles_leave_op(self, event, tiles:Iterable[str]):
+        results = [Tile_BM.get_tile(tile_name)._on_leave_check(event) for tile_name in tiles]
+        state = all(results)
+        if state:
+            for tile_name in tiles:
+                Tile_BM.get_tile(tile_name)._process_unpack_req()
         return state
 
     def destroy_page(self):
@@ -93,7 +150,7 @@ class Page_BM(ctk.CTkFrame): #the final frame to use is the "self.content_frame"
         openable = self.openable
         self.openable = False
         self.place(relx=0, rely=1, relwidth=1)
-        for tile_name in {*self._current_tile.values()} - {*self._disconnected_tiles}:
+        for tile_name in {*self._current_tiles.values()} - {*self._disconnected_tiles}:
             Tile_BM.get_tile(tile_name)._bg_update()
         self.place_forget()
         self.openable = openable
@@ -112,11 +169,10 @@ class Tile_BM(ctk.CTkFrame):
                  container_pack_side: str = "left",
                  page_pack_side: str = "left",                  #! Propaply not needed anymore (was used with inner scrollbar - with pack)
                  ):
-        self.parent = Chest.PageParent
         self.color = color
         self._current_page : Page_BM = None
         self._in_container : ctk.CTkFrame = None
-        super().__init__(self.parent, fg_color="transparent")
+        super().__init__(Chest.PageParent, fg_color="transparent")
 
         self.widget_str = str(self)
         self._name = self.widget_str.split("!")[-1]
@@ -128,8 +184,6 @@ class Tile_BM(ctk.CTkFrame):
         self.container_pack_side: str = container_pack_side
         self._is_width_fixed: bool = False
         self.scrollbar_inside:bool = scrollbar_inside
-        # self._managed_by_tile:bool = False
-        # self.tiling_manager:"TilingWindowManager" = None      #! shouldn't be needed
 
         self._source_tile : dict[Page_BM, str] = {} #? source_tile._name for each page
         self._linked_tiles: list[str] = []              #? linked_tiles._name
@@ -138,6 +192,7 @@ class Tile_BM(ctk.CTkFrame):
         self.picking_call_list = []
         self.updating_call_list = []
         self.leaving_call_list = []
+        self.destroying_call_list = []
         self.start_func = start_func
         self.pick_func = pick_func
         self.tile_func = tile_func
@@ -145,37 +200,11 @@ class Tile_BM(ctk.CTkFrame):
         self.leave_func = leave_func
 
         if self.scrollable:
-            self.scrolled = 0
-            self.Scrollable_canvas = tk.Canvas(self, background=color[0] if ctk.get_appearance_mode() == "Light" else color[1],
-                                               scrollregion = (0, 0, self.winfo_width(), 10000), yscrollincrement=1,
-                                               bd=0, highlightthickness=0, relief = 'ridge')
-            self.Scrollable_canvas.pack(fill="both", expand=True, side=page_pack_side)
-
-            self.Scrollable_frame = ctk.CTkFrame(self.Scrollable_canvas, fg_color=color, bg_color=theme.Cbg)
-            self.Scrollable_canvas.create_window(
-                (0,0),
-                window=self.Scrollable_frame,
-                anchor="nw",
-                width = self.winfo_width(),
-                height = 10000,
-                tags= "frame")
-
-            self.content_frame = ctk.CTkFrame(self.Scrollable_frame, fg_color=color,
-                                              background_corner_colors=(theme.Cbg, theme.Cbg, (color), (color)))
-            self.content_frame.pack(fill="x")
-
-            #^ self.Scrollable_canvas.bind("<FocusIn>", lambda event: print(f"in {self.widget_str.split('!')[-1]}"))
-            #^ self.Scrollable_canvas.bind("<FocusOut>", lambda event: print(f"out of {self.widget_str.split('!')[-1]}"))
-            if scrollbar_inside:
-                self.scroll_bar = Scrollbar(self.Scrollable_canvas, self, color=hvr_clr_g(color, "ld"), side="e",
-                                                command=self.Scrollable_canvas.yview)
-            else:
-                self.scroll_bar = Scrollbar(Chest.Manager.scroll_bar_frame, self, color=color, auto_hide=False, subpage_style=False,
-                                                command=self.Scrollable_canvas.yview)
-            self.Scrollable_canvas.config(yscrollcommand=self.scroll_bar.set)
+            self.master_frame = ScrollableFrame(self, self, color, scrollbar_inside)
+            self.master_frame.pack(fill="both", expand=True)
         else:
-            self.content_frame = ctk.CTkFrame(self, fg_color=color, bg_color=theme.Cbg)
-            self.content_frame.pack(fill="both", expand=True)
+            self.master_frame = ctk.CTkFrame(self, fg_color=color, bg_color=theme.Cbg)
+            self.master_frame.pack(fill="both", expand=True)
 
         self.menu_frame = ctk.CTkFrame(Chest.toolsFrame, fg_color="transparent")
 
@@ -216,32 +245,26 @@ class Tile_BM(ctk.CTkFrame):
         if self._is_width_fixed and not page_switch:    #? Note: page_switch is always True on first `show_page` call
             return
 
-        if self.scrollable:
-            self.update()
-            self.Scrollable_canvas.itemconfigure("frame", width=self.winfo_width()) # update frame width
         if self.pickable:
             self.Updating() # update widgets and user defined functions
 
         #? temp disabled. to be checked later if we are gonna implement it. see below (_chain_update method)
-        # if Tile_BM.get_tile(self._current_page._current_tile[self._in_container]) == self and self.pickable:
+        # if Tile_BM.get_tile(self._current_page._current_tiles[self._in_container]) == self and self.pickable:
         #     threading.Thread(target=self._chain_thread_creator, daemon=True).start()
 
-    @_update_queue
-    def update_height(self, event):    #todo: a delay timer needs to be added here, so that if more than one item is being added the function isn't triggered untill all the items are added
-        """due to vertical placement changes to the content of the frame"""
-        #? get the height of the contents in the frame
-        self.update()
-        self.max_height = self.content_frame.winfo_height()
-        self.Scrollable_canvas.configure(scrollregion = (0, 0, self.winfo_width(), self.max_height))    # update scroll region
+    # @_update_queue
+    # def update_height(self, event):    #todo: a delay timer needs to be added here, so that if more than one item is being added the function isn't triggered untill all the items are added
+    #     """due to vertical placement changes to the content of the frame"""
+    #     #? get the height of the contents in the frame
+    #     self.update()
+    #     self.max_height = self.content_frame.winfo_height()
+    #     self.Scrollable_canvas.configure(scrollregion = (0, 0, self.winfo_width(), self.max_height))    # update scroll region
 
-    def get_pf(self):
-        return self.content_frame
+    def get_master(self):
+        return self.master_frame
 
     def Starting(self): # this function is called only once when the page is opened for the first time
         # self.update_width()
-        if self.scrollable:
-            self.update_height(event=None)
-            self.content_frame.bind("<Configure>", lambda event: self.update_height(event))     #^ after this point the updae_height func shouldn't be called manually
         self.pickable = True
 
         self.menu_frame.place(relx=0.5, rely=0.5, anchor="center")
@@ -260,7 +283,7 @@ class Tile_BM(ctk.CTkFrame):
         self.pick_func()
 
     def Updating(self):
-        self.update()
+        # self.update()     #? Propaply can be removed (due to second update() call in ScrollableFrame._on_resize)
         for func in self.updating_call_list:
             func()
 
@@ -279,7 +302,7 @@ class Tile_BM(ctk.CTkFrame):
         return button
 
     def get_scrframe_color(self):
-        color = self.content_frame._fg_color
+        color = self.get_master()._fg_color
         if color == "transparent":
             return Chest.Manager._fg_color
         else:
@@ -292,7 +315,7 @@ class Tile_BM(ctk.CTkFrame):
         page_change = container.master != self._current_page
         if page_change:
             self._on_page_switch(container)
-        self._current_page._current_tile[self._in_container] = self._name
+        self._current_page._current_tiles[self._in_container] = self._name;     self._in_container._displayed_tile = self._name
         self.pack(in_=self._in_container, side=self.container_pack_side, expand=True, fill="both")
         if page_change:
             self.opened = True
@@ -300,7 +323,7 @@ class Tile_BM(ctk.CTkFrame):
 
     def _on_page_switch(self, container:ctk.CTkFrame):
         if self._current_page is not None:
-            if self._current_page._current_tile[self._in_container] == self._name:
+            if self._in_container in self._current_page._current_tiles and self._current_page._current_tiles[self._in_container] == self._name:
                 self._current_page._disconnected_tiles.append(self._name)
             if self._source_tile[self._current_page] is not None:
                 Tile_BM.get_tile(self._source_tile[self._current_page])._linked_tiles.remove(self._name)
@@ -310,13 +333,13 @@ class Tile_BM(ctk.CTkFrame):
         self._is_width_fixed = container.fixed_width
 
         if self._current_page not in self._source_tile:
-            new_source = Tile_BM.get_tile(self._current_page._current_tile[container])
+            new_source = Tile_BM.get_tile(self._current_page._current_tiles[container])
             new_source = new_source._name if new_source != self else None
             self._source_tile[self._current_page] = new_source
         if self._source_tile[self._current_page] is not None and self._name not in Tile_BM.get_tile(self._source_tile[self._current_page])._linked_tiles:
             Tile_BM.get_tile(self._source_tile[self._current_page])._linked_tiles.append(self._name)
 
-        # self._current_page._current_tile[self._in_container] = self._name
+        # self._current_page._current_tiles[self._in_container] = self._name
         self.tile_func(self._current_page)
 
     def _on_show_callbacks(self):
@@ -327,6 +350,7 @@ class Tile_BM(ctk.CTkFrame):
             self.Starting()
 
     def show_page(self, container:ctk.CTkFrame):
+        self.lift(aboveThis=container)
         self._process_pack_req(container)
         self._on_show_callbacks()
 
@@ -335,7 +359,7 @@ class Tile_BM(ctk.CTkFrame):
     def _on_leave_check(self, event):
         return self.leave_func(event)
 
-    def _process_unpack_req(self) -> bool: #? perform a _on_leave_check before calling it
+    def _process_unpack_req(self) -> bool: #? make sure to perform a _on_leave_check before calling it
         self.Leaving()
         self.opened = False
         self.menu_frame.place_forget()
@@ -349,12 +373,9 @@ class Tile_BM(ctk.CTkFrame):
 
 
     def destroy_page(self):
-        #TODO:
-        # for func in self.destroying_call_list:
-        #    func()
+        for func in self.destroying_call_list:
+           func()
 
-        if self.scrollable and not self.scrollbar_inside:
-            self.scroll_bar.destroy()
         self.destroy()
         self.menu_frame.destroy()
 
@@ -411,7 +432,7 @@ class Tile_BM(ctk.CTkFrame):
 
     #todo(NOT USED): check if we are gonna have background updates for linked tiles (probably not)
     def _chain_thread_creator(self):
-        for tile_name in {*self._linked_tiles, *({self._source_tile[self._current_page]} if self._source_tile[self._current_page] is not None else ())}: #- {Chest.Manager.tiles[self._current_page._current_tile[self._in_container]]}:
+        for tile_name in {*self._linked_tiles, *({self._source_tile[self._current_page]} if self._source_tile[self._current_page] is not None else ())}: #- {Chest.Manager.tiles[self._current_page._current_tiles[self._in_container]]}:
             tile = Tile_BM.get_tile(tile_name)
             if tile.pickable:
                 tile._chain_update()

@@ -15,8 +15,7 @@ class Settings(Page_BM):
         layout_state: dict = {
             "grid": (1, 1, 11.2),
             "tiles": {
-                "settingstile": TileConfig(0, 0),
-                # "workspacetile": TileConfig(0, 1, 1, 1, True, 1, 1)
+                TileConfig(0, 0): "settingstile"
             }
         }
         super().__init__(layout_state)
@@ -30,7 +29,7 @@ class SettingsTile(Tile_BM):
         self.window = Chest.Window
         self.menu_page_frame = Chest.Manager
         self.on_theme_change_func = None
-        self.frame = self.get_pf()
+        self.frame = self.get_master()
         self.addables_frame = ctk.CTkFrame(self.frame, fg_color="transparent")
         self.c_wdgts = C_Widgits(page_class=self, parent=self.addables_frame)
         self.test_num = 0
