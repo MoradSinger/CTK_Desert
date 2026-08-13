@@ -7,6 +7,7 @@ from .Page_base_model import Page_BM, Tile_BM, TileConfig
 from .Theme import theme
 from .Widgits import C_Widgits, large_tabs
 from .utils import color_finder
+from .Tile_Editor import TileEditor
 
 
 class Workspace(Page_BM):
@@ -32,13 +33,18 @@ class Workspace(Page_BM):
             "grid": (2, 1, 11.2),
             "tiles": {
                 self.editor_window : tile_name,
-                self.main_container: "tileeditor",
+                self.main_container: "TileEditor",
             }
         }
 
 
     #? Editor entrance and exit functions ?#
     def edit_tile(self, tile_name):
+        tile_container = Tile_BM.get_tile(tile_name)._in_container
+        if tile_container.tile_expandable: self.editor_window.configure_size(self)
+        else:
+            self.editor_window.configure_size(self, width=tile_container.winfo_reqwidth(), height=tile_container.winfo_reqheight())
+
         Chest.Switch_Page("Workspace")
         self.main_container.row = 1
         self.switch_layout(self.edit_layout(tile_name))

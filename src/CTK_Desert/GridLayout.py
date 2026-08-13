@@ -380,8 +380,8 @@ class GridLayoutEditor:
         self.req_rows = layout_state["grid"][0]
         self.req_columns = layout_state["grid"][1]
         self.gap = layout_state["grid"][2]
-        self.parent.grid_rowconfigure(list(range(self.req_rows)), weight=1, uniform="rows")
-        self.parent.grid_columnconfigure(list(range(self.req_columns)), weight=1, uniform="cols")
+        self.parent.grid_rowconfigure(list(range(self.req_rows)), weight=1, minsize=0, uniform="rows")
+        self.parent.grid_columnconfigure(list(range(self.req_columns)), weight=1, minsize=0, uniform="cols")
 
         return self._process_tile_holder(layout_state["tiles"])
 
@@ -389,30 +389,39 @@ class GridLayoutEditor:
         tiles = {}
         for tile_state, tile_name in tiles_data.items():
             if tile_state.attached_container is None:
-                tile = GridTile(self.parent)    #? width/height are set to 1. because grid can only shrink to the largest frame size only (why we set all frame sizes to 1)
+                tile_state.attached_container = GridTile(self.parent)    #? width/height are set to 1. because grid can only shrink to the largest frame size only (why we set all frame sizes to 1)
+                tile_state.require_config = True
+
+            if tile_state.require_config:   #? becomes True from two cases: 1. after creation of a `GridTile` 2. after a `TileConfig.configure_size` call
+                tile_state.require_config = False
                 if not tile_state.expandable:
-                    #// tile.tile_expandable = False
                     if tile_state.width != 1:
                         self.parent.grid_columnconfigure(tile_state.column, weight=0, minsize=tile_state.width, uniform="")
-                        tile.configure(width=tile_state.width)
-                        tile.fixed_width = True
+                        tile_state.attached_container.configure(width=tile_state.width)
+                        tile_state.attached_container.fixed_width = True
+                    else:
+                        tile_state.attached_container.fixed_width = False
+
                     if tile_state.height != 1:
                         self.parent.grid_rowconfigure(tile_state.row, weight=0, minsize=tile_state.height, uniform="")
-                        tile.configure(height=tile_state.height)
-                        tile.fixed_height = True
-                    tile.grid_propagate(False)
-                    tile.pack_propagate(False)
-                # else:
-                #     Grid tile is already set to expandable by default
+                        tile_state.attached_container.configure(height=tile_state.height)
+                        tile_state.attached_container.fixed_height = True
+                    else:
+                        tile_state.attached_container.fixed_height = False
 
-                tile_state.attached_container = tile
+                    tile_state.attached_container.grid_propagate(False)
+                    tile_state.attached_container.pack_propagate(False)
+                else:
+                    tile_state.attached_container.tile_expandable = True
+                    tile_state.attached_container.grid_propagate(True)
+                    tile_state.attached_container.pack_propagate(True)
 
             tile_state.attached_container.grid(row=tile_state.row, column=tile_state.column, rowspan=tile_state.rowspan, columnspan=tile_state.columnspan, sticky="nsew",
                         padx = (self.gap//2 if tile_state.column!=0 else 0, self.gap//2 if tile_state.column+tile_state.columnspan!=self.req_columns else 0),
                         pady = (self.gap//2 if tile_state.row!=0 else 0, self.gap//2 if tile_state.row+tile_state.rowspan!=self.req_rows else 0))
 
             if tile_name is None: tile_name = tile_state.attached_container._displayed_tile
-            tiles[tile_state.attached_container]=tile_name
+            tiles[tile_state.attached_container]=tile_name.lower()
 
         return tiles
 

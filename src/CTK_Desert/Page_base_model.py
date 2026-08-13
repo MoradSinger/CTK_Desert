@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    pass
+    from .Grid_tile import GridTile
 
 import tkinter as tk
 import customtkinter as ctk
@@ -25,8 +25,9 @@ class TileConfig:
     expandable: bool = True
     width: float = 1
     height: float = 1
-    attached_container: ctk.CTkFrame | None = field(default=None, init=False)
+    attached_container: Union["GridTile", None] = field(default=None, init=False)
 
+    require_config: bool = field(default=False, init=False, repr=False)
     _id: Final[UUID] = field(default_factory=uuid4, init=False, repr=False)
 
     def __eq__(self, other):
@@ -36,6 +37,18 @@ class TileConfig:
 
     def __hash__(self):
         return hash(self._id)
+
+    def configure_size(self, page:"Page_BM", width=1, height=1):
+        """ to be ran before a layout load/switch"""
+        self.require_config = True
+        print(f"Configuring size for tile {self._id}: width={width}, height={height}")
+        if width != 1 or height != 1:
+            self.expandable = False
+            self.width = width/Chest.scaleFactor if width != 1 else self.width
+            self.height = height/Chest.scaleFactor if height != 1 else self.height
+        else:
+            self.expandable = True
+            self.width, self.height = 1, 1
 from .GridLayout import GridLayoutEditor
 # from .PackLayout import PackLayoutEditor
 
@@ -51,7 +64,7 @@ class Page_BM(ctk.CTkFrame):
 
         self._grid_editor = GridLayoutEditor(self, *(layout["grid"] if layout else (2, 2, 6)))
 
-        self._current_tiles: bidict[ctk.CTkFrame, str] = bidict()
+        self._current_tiles: bidict["GridTile", str] = bidict()
         self._disconnected_tiles: list[str] = []
 
         if layout:
@@ -68,6 +81,7 @@ class Page_BM(ctk.CTkFrame):
         self._disconnected_tiles: list[str] = list(self._current_tiles.values()) if _disconnected_tiles is None else _disconnected_tiles
 
         for tile_name in self._disconnected_tiles:
+            tile_name = tile_name.lower()
             if tile_name not in Chest.Manager.tiles:
                 class_name = tile_name.split("-")[0].lower()
                 Chest.Manager.tiles[tile_name] = Chest.Manager.classes_ref["tiles"][class_name]()
@@ -84,6 +98,7 @@ class Page_BM(ctk.CTkFrame):
             #? should we hide tiles too?
 
         new_tiles: dict = self._grid_editor.load_layout(layout, False)
+        self._current_tiles.clear(); self._current_tiles.update(new_tiles)
         disconnected_tiles: list[str] = []
         for attached_container, new_tile_name in new_tiles.items():
             if attached_container._displayed_tile is not None: #? old container (already used before - has a tile displayed)
@@ -93,14 +108,14 @@ class Page_BM(ctk.CTkFrame):
                 else: #? want to display a different tile (use open_subpage / return_to_source)
                     old_tile = Tile_BM.get_tile(attached_container._displayed_tile)
                     if new_tile_name == old_tile._source_tile[self]:
+                        if old_tile._current_page != self: old_tile._process_pack_req(attached_container)  #! Temp solution. i shouldn't need to process a whole tile pack operation just to do a switch to another one
                         old_tile.return_to_source()
                     else:
+                        if old_tile._current_page != self: old_tile._process_pack_req(attached_container)  #! Temp solution. i shouldn't need to process a whole tile pack operation just to do a switch to another one
                         old_tile.open_subpage(new_tile_name)
             else: #? new container (use show_page)
                 disconnected_tiles.append(new_tile_name)
 
-        self._current_tiles.clear()
-        self._current_tiles.update(new_tiles)
         self._load_tiles(True, disconnected_tiles)
 
     def update_width(self):
@@ -171,7 +186,7 @@ class Tile_BM(ctk.CTkFrame):
                  ):
         self.color = color
         self._current_page : Page_BM = None
-        self._in_container : ctk.CTkFrame = None
+        self._in_container : "GridTile" = None
         super().__init__(Chest.PageParent, fg_color="transparent")
 
         self.widget_str = str(self)
@@ -395,6 +410,7 @@ class Tile_BM(ctk.CTkFrame):
         if isinstance(subpage, Tile_BM) and (subpage._name not in Chest.Manager.tiles):
             Chest.Manager.tiles[subpage._name] = subpage
 
+        # print(f"from open_subpage: tile {self._name} on page {self._current_page._name}, target is {subpage._name}")    #! << Source of error is that we use the wrong page for this operation
         if subpage.openable and self.hide_page("subpage.enter"):
             current_width = subpage.winfo_width()
             if (not self._in_container.fixed_width) and current_width != 1 and current_width != self._in_container.winfo_width():
@@ -403,6 +419,7 @@ class Tile_BM(ctk.CTkFrame):
             subpage.show_page(self._in_container)
 
     def return_to_source(self):
+        # print(f"from return to source: {self._name} on page {self._current_page._name}, source is {self._source_tile[self._current_page]}")       #! << Source of error is that we return from the wrong page
         source = Tile_BM.get_tile(self._source_tile[self._current_page])
         if source is not None and self.hide_page("subpage.leave"):
             current_width = source.winfo_width()
@@ -426,9 +443,13 @@ class Tile_BM(ctk.CTkFrame):
         if is_opened:
             new_instance.show_page(self._in_container)
 
+    def edit(self):
+        print("temp disabled. to be enabled on TileEditor completion"); return
+        Chest.Manager.mainpages_dict["Workspace"].edit_tile(self._name)
+
     @staticmethod
     def get_tile(name: str) -> "Tile_BM":
-        return Chest.Manager.tiles[name.lower()]
+        return Chest.Manager.tiles.get(name.lower(), None)
 
     #todo(NOT USED): check if we are gonna have background updates for linked tiles (probably not)
     def _chain_thread_creator(self):
