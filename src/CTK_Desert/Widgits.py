@@ -222,16 +222,12 @@ class C_Widgits():
             widget.configure(text_color = color)
 
 class small_tabs(ctk.CTkFrame):
-    def __init__(self, page_class: Page_BM, parent, img_width=300, img_height=180, padx=0, pady=(0, 0)):
+    def __init__(self, page_class: Page_BM, parent, padx=0, pady=(0, 0)):
         super().__init__(parent, fg_color="transparent")
         self.page = page_class
         self.parent = parent
-        self.image_width = img_width
-        self.image_height = img_height
-        self.canvas_color = self.page.get_scrframe_color()
         self.tabs = []
         self.slots = []
-        self.images = []
 
         self.reorder_btn_state = 0
         self.unit_h = 0
@@ -247,62 +243,30 @@ class small_tabs(ctk.CTkFrame):
         self.pack(expand=True, fill="x", padx=padx, pady=pady)
         self.page_function_calls()
 
-    def tab(self, text, image, button_icon=None, button_command=None, icon_size=(25, 25)):
+    def tab(self, widget:ctk.CTkFrame):
 
-        tab_cont = ctk.CTkFrame(self, fg_color="transparent", height=self.image_height+self.whiteLine_pady+2)   # 2 for the white line
+        tab_cont = ctk.CTkFrame(self, fg_color="transparent")
 
-        st_frame = ctk.CTkFrame(self, fg_color="transparent", height=self.image_height)
+        widget.lift(tab_cont)
         reorder_btn = ctk.CTkLabel(tab_cont, text="⥮", font=("", 30), fg_color="transparent", width=28)   # ⠿
 
-        if isinstance(image, Image.Image):
-            im = image
-        elif isinstance(image, str):
-            im = Image.open(image)
-        else:
-            raise TypeError("image should be a path to an image or an Image object.")
-
-        ratio = im.size[0]/im.size[1]
-        if ratio > (self.image_width/self.image_height):
-            s = (int(self.image_height*ratio), self.image_height)
-        else:
-            s = (self.image_width, int(self.image_width/ratio))
-        im_ctk = ImageTk.PhotoImage(im.resize(s))
-        self.images.append(im_ctk)
-
-        canvas = ctk.CTkCanvas(st_frame, bg=self.canvas_color[0] if ctk.get_appearance_mode() == "Light" else self.canvas_color[1],
-                               bd=0, highlightthickness=0, relief='ridge', width=self.image_width, height=self.image_height)
-        canvas.pack(side="left")
-        canvas.create_image(self.image_width/2, self.image_height/2, anchor="center", image=im_ctk)
-
-        tab_title = ctk.CTkLabel(st_frame, fg_color="transparent", text=f"{text}", font=(theme.font, 20), anchor="w", justify="left")
-        tab_title.pack(padx=20, side="left", fill="x", expand=True)
-
-        if button_icon: #^ make it so that it can be a directory(str), actual_image(Image.Image), custom_image(tuple), or None
-            button_image = change_pixel_color(button_icon, colors=theme.icon_norm)
-            button_image = ctk.CTkImage(*button_image, size=icon_size)
-            ctk.CTkButton(st_frame, text="", fg_color="transparent", hover_color=self.canvas_color, image=button_image,
-                          command=button_command, width=30, height=30).pack(side="right")
-
-        st_frame.pack(in_=tab_cont, expand=True, fill="x")
+        widget.pack(in_=tab_cont, expand=True, fill="x")
         tab_cont.pack(expand=True, fill="x")
 
         White_line = ctk.CTkFrame(tab_cont, fg_color=theme.Cbg[::-1], height=2)
         White_line.pack(fill="x", side="bottom", pady=self.whiteLine_pady)
 
-        tab_title.configure(wraplength = tab_title.winfo_width()/Chest.scaleFactor)
-        tab_title.bind('<Configure>', lambda e: tab_title.configure(wraplength = tab_title.winfo_width()/Chest.scaleFactor))
-
-        self.tabs.append(st_frame)
+        self.tabs.append(widget)
         self.slots.append(tab_cont)
         if self.started:
             self.update()
             tab_cont.configure(height=tab_cont.winfo_height()/Chest.scaleFactor)
             tab_cont.pack_propagate(0)
         if self.reorder_btn_state:
-            reorder_btn.pack(before=st_frame, side = "left", padx=(0, 20), pady=(0, self.whiteLine_pady*2), fill="y")
-            reorder_btn.bind("<Enter>"   , lambda e, t=st_frame: t.configure(fg_color=theme.Csec))
-            reorder_btn.bind("<Leave>"   , lambda e, t=st_frame: t.configure(fg_color="transparent"))
-            reorder_btn.bind("<B1-Motion>", lambda e, t=st_frame, b=reorder_btn: self._on_motion(e, t, b))
+            reorder_btn.pack(before=widget, side = "left", padx=(0, 20), pady=(0, self.whiteLine_pady*2), fill="y")
+            reorder_btn.bind("<Enter>"   , lambda e, t=widget: t.configure(fg_color=theme.Csec))
+            reorder_btn.bind("<Leave>"   , lambda e, t=widget: t.configure(fg_color="transparent"))
+            reorder_btn.bind("<B1-Motion>", lambda e, t=widget, b=reorder_btn: self._on_motion(e, t, b))
             reorder_btn.bind("<ButtonRelease-1>", lambda e, Tc=tab_cont, b=reorder_btn: self._on_release(e, Tc, b))
         return tab_cont
 
