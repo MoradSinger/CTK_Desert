@@ -6,6 +6,7 @@ from .Core import userChest as Chest
 from .Page_base_model import Page_BM, Tile_BM, TileConfig
 from .Theme import theme
 from .Widgits import C_Widgits, large_tabs
+from .Widgets.card import Card
 from .utils import color_finder
 from .Tile_Editor import TileEditor
 
@@ -49,6 +50,8 @@ class Workspace(Page_BM):
         self.main_container.row = 1
         self.switch_layout(self.edit_layout(tile_name))
 
+        Tile_BM.get_tile("TileEditor").editor_menu._load_tile_data(Tile_BM.get_tile(tile_name))
+
     def exit_edit_mode(self):
         Chest.Switch_Page("Workspace")
         self.main_container.row = 0
@@ -88,14 +91,13 @@ class WorkspaceTile(Tile_BM):
 
     def on_start(self):
         for page in [page for page in self.menu_page_frame.mainpages_dict if page not in ["Workspace", "Settings"]]:
-            tab = self.pages_tabs.tab(page, os.path.join(os.path.abspath(os.path.join(self.icons_path, os.pardir)), "preview_window.png"),
-                                      button_icon=os.path.join(
-                                          self.icons_path, "icons8-right-arrow-64.png"),
-                                      button_command=lambda page_name=page: self.go(page_name))
-            self.pages_tabs.butt0n_icon(tab, button_icon=os.path.join(self.icons_path, "icons8-edit-64.png"),
-                                        button_command=lambda page_name=page: self.edit(page_name))
-            self.pages_tabs.butt0n_icon(tab, button_icon=os.path.join(self.icons_path, "icons8-delete-64.png"), override_color=True,
-                                        button_command=lambda page_name=page: self.delete(page_name))
+            page_card = Card(self.pages_tabs, page, os.path.join(os.path.abspath(os.path.join(self.icons_path, os.pardir)), "preview_window.png"),
+                             button_icon=os.path.join(self.icons_path, "icons8-right-arrow-64.png"),
+                             button_command=lambda page_name=page: self.go(page_name))
+            page_card.add_btn(button_icon=os.path.join(self.icons_path, "icons8-edit-64.png"),
+                              button_command=lambda page_name=page: self.edit(page_name))
+            page_card.add_btn(button_icon=os.path.join(self.icons_path, "icons8-delete-64.png"), skip_recolor=True,
+                              button_command=lambda page_name=page: self.delete(page_name))
 
     def go(self, page_name):
         Chest.Switch_Page(page_name)

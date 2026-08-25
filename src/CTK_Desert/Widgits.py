@@ -359,21 +359,19 @@ class small_tabs(ctk.CTkFrame):
         self.page.starting_call_list.append(self._on_start)
 
 class large_tabs(ctk.CTkFrame):
-    def __init__(self, page_class, parent, img_width=500, img_height=300, padx=0, pady=(0, 0), autofit=True):
+    def __init__(self, page_class, parent, padx=0, pady=(0, 0), autofit=True, **common_kwargs):
         self._started = False
         super().__init__(parent, fg_color="transparent")
         self.page = page_class
         self.parent = parent
-        self.image_width = img_width
-        self.image_height = img_height
+        self.unit_w = 0
         self.padx = padx
         self.pady = pady
         self.autofit = autofit
-        self.canvas_color = self.page.get_scrframe_color()
+        self._common_kwargs = common_kwargs
 
         self.tabs: list[ctk.CTkFrame] = []
         self.rows: list[ctk.CTkFrame] = []
-        self.images = []
         self.row_capacity = 1
         self.hidden = False
         self.pending_update = False
@@ -382,75 +380,36 @@ class large_tabs(ctk.CTkFrame):
 
         self.page_function_calls()
 
-    def tab(self, text=None, image=None, button_icon=None, icon_size=20, button_command=None):
-        expander = self.constructor(text, image, button_icon, icon_size, button_command)
+    def get_common_kwargs(self):
+        return self._common_kwargs
+
+    def add_widget(self, widget: ctk.CTkFrame):
+        expander = widget
         if self._started:
+            if self.unit_w == 0:
+                self.unit_w = expander.winfo_children()[0].winfo_reqwidth()
+                self.row_capacity = max(1, int(self.winfo_width() / (self.unit_w+(3*self.padx))))
             self.row_frame()
             expander.pack(in_ = self.rows[-1], expand=self.autofit, fill="both", side="left", padx=self.padx, pady=self.pady)
         self.tabs.append(expander)
 
-        return expander.winfo_children()[0].winfo_children()
-
-    def constructor(self, text=None, image=None, button_icon=None, icon_size=20, button_command=None):
-        if isinstance(image, Image.Image):
-            im = image
-        elif isinstance(image, str):
-            im = Image.open(image)
-        else:
-            raise TypeError("image should be a path to an image or an Image object.")
-        w, h = im.size[0],im.size[1]
-        r = w/h
-        if r > (self.image_width/self.image_height):
-            s = (int(self.image_height*r), self.image_height)
-        else:
-            s = (self.image_width, int(self.image_width/r))
-        im_ctk = ImageTk.PhotoImage(im.resize(s))
-        self.images.append(im_ctk)
-
-        expander = ctk.CTkFrame(master=self.parent, fg_color="transparent")
-        tab_cont = ctk.CTkFrame(expander, fg_color="transparent")
-
-        canvas = ctk.CTkCanvas(tab_cont, bg=self.canvas_color[0] if ctk.get_appearance_mode() == "Light" else self.canvas_color[1], bd=0, highlightthickness=0, relief='ridge', width=self.image_width, height=self.image_height)
-        canvas.pack()
-        canvas.create_image(self.image_width/2, self.image_height/2, anchor="center", image=self.images[-1])
-
-        content = ctk.CTkFrame(tab_cont, fg_color=theme.Csec, width=canvas.winfo_width())
-        text = ctk.CTkLabel(content, text=f"{text}", font=(theme.font, 20), fg_color="transparent", text_color=theme.Ctxt)
-        text.pack(side="left", padx=10, pady=5)
-        if button_icon != None:
-            self.butt0n_icon(["_", content], button_icon, icon_size, button_command)
-        content.pack(expand=True, fill="x", pady=(10, 20))
-
-        tab_cont.pack()
-        return expander
-
-    def butt0n_icon(self, parent, button_icon, icon_size: int = 20, button_command : Callable = None, override_color: bool = False):  # parent is a list of two elements, the first is the canvas and the second is the content frame
-        if override_color:  #! change this so that if he pass a tuple then automatically override the color, if it is just an image then change the color
-            image = Image.open(button_icon)
-            image = [image, image]
-        else:
-            image = change_pixel_color(button_icon, colors=theme.icon_norm)
-        w, h = image[0].size # image[0] or image[1] doesn't matter
-        r = w/h
-        s = (int(icon_size*r), icon_size)
-        image = ctk.CTkImage(image[0], image[1], size=s)
-        actbtn = ctk.CTkButton(parent[1], text="", image=image, fg_color="transparent", hover_color=theme.Csec,
-                                width=int(icon_size*r), command= button_command)
-        actbtn.pack(side="right", padx=5, pady=5)
+        return widget #expander.winfo_children()[0].winfo_children()
 
     def row_frame(self):
         if self._started:
             if len(self.tabs) != 0:
                 last_row_count = ((len(self.tabs) -1) % self.row_capacity) + 1     # a trick to change mod output from [i%N = 1,...,N-1,0] to [(i-1%N)+1 = 1,...,N]
-            if len(self.rows) == 0 or self.winfo_width() < (self.image_width+(3*self.padx))*(last_row_count+1): # width of a tab * (number of tabs in the last row + the one that i wanna create):
-                row = ctk.CTkFrame(self, fg_color="transparent")
-                row.pack(fill="x", expand=True)
-                self.rows.append(row)
+            if len(self.rows) == 0 or self.winfo_width() < (self.unit_w+(3*self.padx))*(last_row_count+1): # width of a tab * (number of tabs in the last row + the one that i wanna create):
+                self._create_row()
         else:
             for _ in range(ceil(len(self.tabs) / self.row_capacity)):
-                row = ctk.CTkFrame(self, fg_color="transparent")
-                row.pack(fill="x", expand=True)
-                self.rows.append(row)
+                self._create_row()
+
+    def _create_row(self):
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(fill="x", expand=True)
+        row.lower() #? lower the new row so that it is behind older tab widget
+        self.rows.append(row)
 
     def _update_layout(self):
         if self.hidden:
@@ -459,7 +418,7 @@ class large_tabs(ctk.CTkFrame):
         if not (self.autofit and len(self.rows) > 0):
             return
 
-        new_capacity = max(1, int(self.winfo_width() / (self.image_width+(3*self.padx))))
+        new_capacity = max(1, int(self.winfo_width() / (self.unit_w+(3*self.padx))))
         if new_capacity < self.row_capacity:                    #^ shrinked
             for row in range(len(self.rows)):                   #? for each row (top to bottom)
                 for n in range(self.row_capacity-1, -1, -1):    #? for each tab in the row (right to left)
@@ -471,9 +430,7 @@ class large_tabs(ctk.CTkFrame):
                     r_new = rank // new_capacity                #? get the new row index
                     if r_old != r_new:                          #? if the row index has changed then (START MOVING TABS DOWNWARDS)
                         while len(self.rows)-1 < r_new:                                         #? while the new row index is out of range (happens when we need to create a new row) then
-                            new_frame = ctk.CTkFrame(self, fg_color="transparent")                #? create a new row
-                            new_frame.pack(fill="x", expand=True)                                   #? pack the new row
-                            self.rows.append(new_frame)                                             #? add it to the list of rows
+                            self._create_row()                                                      #? create a new row
                         before_arg = None                                                       #? preset the before_arg to None. incase the new row is empty (doesn't have other tabs)
                         #// if new_capacity != 1 and len(self.rows[r_new].pack_slaves()) != 0:      #? if the new row isn't empty and the new capacity isn't 1
                         if (rank+1)%new_capacity!=0 and len(self.tabs)-1>rank:                  #? if it is NOT the last element in the row then and Not the last tab in the tabs list
@@ -526,12 +483,14 @@ class large_tabs(ctk.CTkFrame):
             self.parent.configure(height=final_height)
 
     def _on_start(self):
-        self.row_capacity = max(1, int(self.winfo_width() / (self.image_width+(3*self.padx))))
-        self.row_frame()
-        for n, expander in enumerate(self.tabs):
-            expander.pack(in_ = self.rows[n//self.row_capacity], expand=self.autofit, fill="both", side="left", padx=self.padx, pady=self.pady)
+        if len(self.tabs) > 0:
+            self.unit_w = self.tabs[0].winfo_children()[0].winfo_reqwidth()
+            self.row_capacity = max(1, int(self.winfo_width() / (self.unit_w+(3*self.padx))))
+            self.row_frame()
+            for n, expander in enumerate(self.tabs):
+                expander.pack(in_ = self.rows[n//self.row_capacity], expand=self.autofit, fill="both", side="left", padx=self.padx, pady=self.pady)
+            print(f"creation per row= {self.row_capacity}")
         self._started = True
-        print(f"creation per row= {self.row_capacity}")
 
     def page_function_calls(self):
         self.page.starting_call_list.append(self._on_start)
