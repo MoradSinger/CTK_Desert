@@ -222,12 +222,13 @@ class C_Widgits():
             widget.configure(text_color = color)
 
 class small_tabs(ctk.CTkFrame):
-    def __init__(self, page_class: Page_BM, parent, padx=0, pady=(0, 0)):
+    def __init__(self, page_class: Page_BM, parent, padx=0, pady=(0, 0), **common_kwargs):
         super().__init__(parent, fg_color="transparent")
         self.page = page_class
         self.parent = parent
         self.tabs = []
         self.slots = []
+        self._common_kwargs = common_kwargs
 
         self.reorder_btn_state = 0
         self.unit_h = 0
@@ -243,7 +244,10 @@ class small_tabs(ctk.CTkFrame):
         self.pack(expand=True, fill="x", padx=padx, pady=pady)
         self.page_function_calls()
 
-    def tab(self, widget:ctk.CTkFrame):
+    def get_common_kwargs(self):
+        return self._common_kwargs
+
+    def add_widget(self, widget:ctk.CTkFrame):
 
         tab_cont = ctk.CTkFrame(self, fg_color="transparent")
 
