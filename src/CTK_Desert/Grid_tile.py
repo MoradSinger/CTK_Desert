@@ -2,6 +2,7 @@ import tkinter as tk
 import customtkinter as ctk
 from PIL import Image, ImageColor, ImageTk
 import os
+import sys
 from types import SimpleNamespace
 import importlib.util
 
@@ -197,4 +198,6 @@ class PageSelector(ctk.CTkCanvas):
 
     def _import_tile_file(self, tile_name, path):
         spec = importlib.util.spec_from_file_location(tile_name, os.path.join(path, f"{tile_name}.py"))
-        spec.loader.exec_module(importlib.util.module_from_spec(spec))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[tile_name] = module
+        spec.loader.exec_module(module)

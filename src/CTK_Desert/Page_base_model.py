@@ -10,6 +10,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from bidict import bidict
 from uuid import UUID, uuid4
+import os
+import inspect
 
 from .Core  import userChest as Chest
 from .Theme import theme, change_pixel_color
@@ -25,7 +27,7 @@ class TileConfig:
     expandable: bool = True
     width: float = 1
     height: float = 1
-    attached_container: Union["GridTile", None] = field(default=None, init=False)
+    attached_container: Union["GridTile", None] = field(default=None, init=False, repr=False)
 
     require_config: bool = field(default=False, init=False, repr=False)
     _id: Final[UUID] = field(default_factory=uuid4, init=False, repr=False)
@@ -74,10 +76,34 @@ class Page_BM(ctk.CTkFrame):
             #// self._current_tiles: bidict[ctk.CTkFrame, str] = {}
             self._grid_editor.create_layout(self, list(Chest.Manager.classes_ref["tiles"].keys())) # PackLayoutEditor(self)
 
+    def _generate_relative_import_from_instance(self, instance) -> str:
+        """
+        instance: an instance of the class you want to create an import statement of
+        """
+        cls = type(instance)
+        symbol_name = cls.__name__
+
+        target_dir = os.path.dirname(os.path.abspath(inspect.getfile(type(self))))
+        module_path = os.path.abspath(inspect.getfile(cls))
+
+        rel_path = os.path.relpath(module_path, target_dir)
+        rel_path = rel_path[:-3] if rel_path.endswith(".py") else rel_path
+
+        parts = rel_path.split(os.sep)
+
+        up_levels = 0
+        while parts and parts[0] == "..":
+            up_levels += 1
+            parts.pop(0)
+
+        dots = "." * (up_levels + 1)
+        module_dotted = ".".join(parts)
+
+        return f"from {dots}{module_dotted} import {symbol_name}"
+
     def _load_tiles(self, _new=False, _disconnected_tiles=None):
         if _new: self._started = False
-        print(self._current_tiles)
-        #// self._current_tiles: bidict[ctk.CTkFrame, str] = bidict(self._cells)
+        # print(self._current_tiles)    #? Note: self._current_tiles is getting updated from GridLayoutEditor right before this _load_tiles call
         self._disconnected_tiles: list[str] = list(self._current_tiles.values()) if _disconnected_tiles is None else _disconnected_tiles
 
         for tile_name in self._disconnected_tiles:
@@ -86,7 +112,16 @@ class Page_BM(ctk.CTkFrame):
                 class_name = tile_name.split("-")[0].lower()
                 Chest.Manager.tiles[tile_name] = Chest.Manager.classes_ref["tiles"][class_name]()
                 Tile_BM.get_tile(tile_name)._name = tile_name
-        if _new: self.show_page()
+
+        if _new:
+            with open (os.path.abspath(inspect.getfile(type(self))), 'r+') as file:
+                data = file.read()
+                import_statement = ""
+                for tile_name in self._current_tiles.values(): import_statement += "\n"+self._generate_relative_import_from_instance(Tile_BM.get_tile(tile_name))
+                data = data.replace("# DESERT_IN: tile_imports", import_statement)
+                data = data.replace("layout_state: dict = None", f"layout_state: dict = {self._grid_editor.save_layout()}")
+                file.seek(0); file.write(data); file.truncate()
+            self.show_page()
 
     def switch_layout(self, layout:dict):
         #? do a hide check (on tiles that aren't shown on the new layout) before starting the switch
